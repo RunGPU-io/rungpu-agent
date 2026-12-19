@@ -1,5 +1,5 @@
 # Changelog
 
-## [1.5.4] - 2026-11-08
+## [1.5.5] - 2026-12-19
 
-- Fix
+- Fixed racing issue

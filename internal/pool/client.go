@@ -486,8 +486,6 @@ func (c *Client) serveConnection(parent context.Context, conn *websocket.Conn, r
 		c.writer(ctx, conn, sendCh, registered)
 	}()
 
-	go c.heartbeatLoop(ctx, sendCh)
-
 	registrationDeadline := time.Now().Add(registrationTimeout)
 	ready := false
 	refreshDeadline := func() error {
@@ -535,6 +533,7 @@ func (c *Client) serveConnection(parent context.Context, conn *websocket.Conn, r
 			c.connected.Store(true)
 			log("registered with pool as %s", c.gpuID)
 			close(registered)
+			go c.heartbeatLoop(ctx, sendCh)
 		}
 
 		_ = refreshDeadline()

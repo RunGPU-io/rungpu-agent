@@ -14,33 +14,8 @@ import (
 )
 
 func TestHeartbeatSent(t *testing.T) {
-	upgrader := websocket.Upgrader{}
-	var mu sync.Mutex
-	var frames []map[string]interface{}
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		for {
-			_, data, err := conn.ReadMessage()
-			if err != nil {
-				return
-			}
-			var msg map[string]interface{}
-			if json.Unmarshal(data, &msg) == nil {
-				mu.Lock()
-				frames = append(frames, msg)
-				mu.Unlock()
-			}
-		}
-	}))
-	defer srv.Close()
-
 	cfg := &types.Config{
-		APIKey: "hb-key", PoolURL: srv.URL + "/",
+		APIKey: "hb-key",
 		GPUIDs: []string{"gpu-hb"}, PricePerMinute: 0.01,
 		ModelCacheDir: t.TempDir(), MaxModelCacheGB: 1,
 		HeartbeatIntervalSecs: 1,
@@ -50,27 +25,22 @@ func TestHeartbeatSent(t *testing.T) {
 		t.Fatalf("NewClient: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() { _ = client.Run(ctx) }()
-	time.Sleep(3500 * time.Millisecond)
-	cancel()
-
-	mu.Lock()
-	defer mu.Unlock()
-	reg, hb := 0, 0
-	for _, f := range frames {
-		switch f["type"] {
-		case "gpu_register":
-			reg++
-		case "gpu_heartbeat":
-			hb++
+	peer := connectRegistrationPeer(t, client, 5*time.Second)
+	select {
+	case frame := <-peer.frames:
+		t.Fatalf("unexpected traffic before registration: %+v", frame)
+	case <-time.After(1200 * time.Millisecond):
+	}
+	peer.send(t, `{"type":"gpu_register_ack","success":true}`)
+	for i := 0; i < 2; i++ {
+		select {
+		case frame := <-peer.frames:
+			if frame.Type != "gpu_heartbeat" {
+				t.Fatalf("expected heartbeat, got %+v", frame)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("missing heartbeat after registration")
 		}
-	}
-	if reg < 1 {
-		t.Errorf("expected >= 1 gpu_register, got %d", reg)
-	}
-	if hb < 2 {
-		t.Errorf("expected >= 2 gpu_heartbeat, got %d", hb)
 	}
 }
 
